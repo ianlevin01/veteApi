@@ -1,47 +1,99 @@
-import { pool } from "../database/pool.js";
+import crypto from "node:crypto";
+import { PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { dynamo, TABLE } from "../database/dynamoClient.js";
+import { vetPk, catalogoSk, catalogoSkPrefix, idGsiPk } from "../database/keys.js";
 
-const COLUMNAS = "id, veterinaria_id, tipo, nombre, plazo_cantidad, plazo_unidad, activo, created_at";
+function sanitize(item) {
+  return {
+    id: item.id,
+    veterinaria_id: item.veterinariaId,
+    tipo: item.tipo,
+    nombre: item.nombre,
+    plazo_cantidad: item.plazoCantidad,
+    plazo_unidad: item.plazoUnidad,
+    activo: item.activo,
+    created_at: item.createdAt,
+  };
+}
 
 export async function create({ veterinariaId, tipo, nombre, plazoCantidad, plazoUnidad }) {
-  const result = await pool.query(
-    `INSERT INTO recordatorio_items (veterinaria_id, tipo, nombre, plazo_cantidad, plazo_unidad)
-     VALUES ($1, $2, $3, $4, $5)
-     RETURNING ${COLUMNAS}`,
-    [veterinariaId, tipo, nombre, plazoCantidad, plazoUnidad]
-  );
-  return result.rows[0];
+  const id = crypto.randomUUID();
+  const item = {
+    PK: vetPk(veterinariaId),
+    SK: catalogoSk(tipo, id),
+    GSI1PK: idGsiPk(id),
+    GSI1SK: idGsiPk(id),
+    id,
+    veterinariaId,
+    tipo,
+    nombre,
+    plazoCantidad,
+    plazoUnidad,
+    activo: true,
+    createdAt: new Date().toISOString(),
+  };
+  await dynamo.send(new PutCommand({ TableName: TABLE, Item: item }));
+  return sanitize(item);
 }
 
 export async function findById({ id, veterinariaId }) {
-  const result = await pool.query(`SELECT ${COLUMNAS} FROM recordatorio_items WHERE id = $1 AND veterinaria_id = $2`, [
-    id,
-    veterinariaId,
-  ]);
-  return result.rows[0] ?? null;
+  const result = await dynamo.send(
+    new QueryCommand({
+      TableName: TABLE,
+      IndexName: "GSI1",
+      KeyConditionExpression: "GSI1PK = :pk",
+      ExpressionAttributeValues: { ":pk": idGsiPk(id) },
+      Limit: 1,
+    })
+  );
+  const item = result.Items?.[0];
+  if (!item || item.PK !== vetPk(veterinariaId)) return null;
+  return sanitize(item);
 }
 
 export async function search({ veterinariaId, tipo, query, soloActivos }) {
-  const result = await pool.query(
-    `SELECT ${COLUMNAS}
-     FROM recordatorio_items
-     WHERE veterinaria_id = $1
-       AND ($2::text IS NULL OR tipo = $2)
-       AND ($3::text IS NULL OR nombre ILIKE '%' || $3 || '%')
-       AND ($4::boolean IS NOT TRUE OR activo = true)
-     ORDER BY tipo ASC, nombre ASC
-     LIMIT 200`,
-    [veterinariaId, tipo || null, query || null, Boolean(soloActivos)]
+  const result = await dynamo.send(
+    new QueryCommand({
+      TableName: TABLE,
+      KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
+      ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": catalogoSkPrefix(tipo) },
+    })
   );
-  return result.rows;
+  let items = result.Items ?? [];
+  if (soloActivos) items = items.filter((item) => item.activo);
+  if (query) {
+    const needle = query.toLowerCase();
+    items = items.filter((item) => item.nombre?.toLowerCase().includes(needle));
+  }
+  items.sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nombre.localeCompare(b.nombre));
+  return items.slice(0, 200).map(sanitize);
 }
 
 export async function update({ id, veterinariaId, nombre, plazoCantidad, plazoUnidad, activo }) {
-  const result = await pool.query(
-    `UPDATE recordatorio_items
-     SET nombre = $3, plazo_cantidad = $4, plazo_unidad = $5, activo = $6
-     WHERE id = $1 AND veterinaria_id = $2
-     RETURNING ${COLUMNAS}`,
-    [id, veterinariaId, nombre, plazoCantidad, plazoUnidad, activo]
+  const existing = await findByIdRaw({ id, veterinariaId });
+  if (!existing) return null;
+
+  const item = {
+    ...existing,
+    nombre,
+    plazoCantidad,
+    plazoUnidad,
+    activo: Boolean(activo),
+  };
+  await dynamo.send(new PutCommand({ TableName: TABLE, Item: item }));
+  return sanitize(item);
+}
+
+async function findByIdRaw({ id, veterinariaId }) {
+  const result = await dynamo.send(
+    new QueryCommand({
+      TableName: TABLE,
+      IndexName: "GSI1",
+      KeyConditionExpression: "GSI1PK = :pk",
+      ExpressionAttributeValues: { ":pk": idGsiPk(id) },
+      Limit: 1,
+    })
   );
-  return result.rows[0] ?? null;
+  const item = result.Items?.[0];
+  return item && item.PK === vetPk(veterinariaId) ? item : null;
 }

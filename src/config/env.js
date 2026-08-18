@@ -10,7 +10,6 @@ function required(name) {
 
 export const env = {
   port: process.env.PORT || 4000,
-  databaseUrl: required("DATABASE_URL"),
   jwt: {
     accessSecret: required("JWT_ACCESS_SECRET"),
     refreshSecret: required("JWT_REFRESH_SECRET"),
@@ -29,5 +28,8 @@ export const env = {
     // y solo /api/ia devuelve error al momento de usarse (ver iaService.js).
     apiKey: process.env.OPENAI_API_KEY || null,
     model: process.env.OPENAI_MODEL || "gpt-4o",
+  },
+  dynamo: {
+    table: process.env.AWS_DYNAMO_TABLE || "VeteApp",
   },
 };

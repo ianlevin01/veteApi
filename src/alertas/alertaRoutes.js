@@ -1,15 +1,7 @@
 import { Router } from "express";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
-import { ApiError } from "../middlewares/errorHandler.js";
+import { parseId } from "../middlewares/parseId.js";
 import * as alertaService from "./alertaService.js";
-
-function parseId(value, label) {
-  const id = Number(value);
-  if (!Number.isInteger(id)) {
-    throw new ApiError(400, `${label} invalido`);
-  }
-  return id;
-}
 
 export const alertaRoutes = Router({ mergeParams: true });
 

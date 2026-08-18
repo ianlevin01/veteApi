@@ -29,6 +29,6 @@ authRoutes.post("/logout", async (req, res) => {
 });
 
 authRoutes.get("/me", authMiddleware, async (req, res) => {
-  const result = await authService.me(req.usuarioId);
+  const result = await authService.me({ usuarioId: req.usuarioId, veterinariaId: req.veterinariaId });
   res.json(result);
 });

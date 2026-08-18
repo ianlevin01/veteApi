@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
-import { ApiError } from "../middlewares/errorHandler.js";
+import { parseId } from "../middlewares/parseId.js";
 import * as pacienteService from "./pacienteService.js";
 
 export const pacienteRoutes = Router();
@@ -18,19 +18,13 @@ pacienteRoutes.get("/", async (req, res) => {
 });
 
 pacienteRoutes.get("/:id", async (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id)) {
-    throw new ApiError(400, "Id invalido");
-  }
+  const id = parseId(req.params.id, "Id de paciente");
   const paciente = await pacienteService.getById({ id, veterinariaId: req.veterinariaId });
   res.json(paciente);
 });
 
 pacienteRoutes.patch("/:id", async (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id)) {
-    throw new ApiError(400, "Id invalido");
-  }
+  const id = parseId(req.params.id, "Id de paciente");
   const paciente = await pacienteService.update({ id, veterinariaId: req.veterinariaId, ...req.body });
   res.json(paciente);
 });

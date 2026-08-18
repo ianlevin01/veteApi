@@ -36,6 +36,7 @@ async function issueTokens(usuario) {
 
   await authRepository.saveRefreshToken({
     usuarioId: usuario.id,
+    veterinariaId: usuario.veterinaria_id,
     tokenHash: hashToken(refreshToken),
     expiresAt,
   });
@@ -117,7 +118,10 @@ export async function refresh(refreshToken) {
 
   await authRepository.revokeRefreshToken(stored.id);
 
-  const usuario = await authRepository.findUsuarioActivoById(stored.usuario_id);
+  const usuario = await authRepository.findUsuarioActivoById({
+    usuarioId: stored.usuario_id,
+    veterinariaId: stored.veterinaria_id,
+  });
   if (!usuario || !usuario.activo) {
     throw new ApiError(401, "Usuario invalido");
   }
@@ -136,8 +140,8 @@ export async function logout(refreshToken) {
   }
 }
 
-export async function me(usuarioId) {
-  const row = await authRepository.findUsuarioConVeterinariaById(usuarioId);
+export async function me({ usuarioId, veterinariaId }) {
+  const row = await authRepository.findUsuarioConVeterinariaById({ usuarioId, veterinariaId });
   if (!row) {
     throw new ApiError(404, "Usuario no encontrado");
   }

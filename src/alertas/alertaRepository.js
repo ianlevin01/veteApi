@@ -1,57 +1,87 @@
-import { pool } from "../database/pool.js";
+import crypto from "node:crypto";
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { dynamo, TABLE } from "../database/dynamoClient.js";
+import { vetPk, pacienteSk, alertaSk, alertaSkPrefix, idGsiPk } from "../database/keys.js";
 
-const SELECT_CON_PACIENTE = `
-  SELECT a.id, a.descripcion, a.created_at,
-         p.id AS paciente_id, p.nombre AS paciente_nombre,
-         d.nombre AS duenio_nombre
-  FROM alertas a
-  JOIN pacientes p ON p.id = a.paciente_id
-  JOIN duenios d ON d.id = p.duenio_id
-`;
+function sanitize(item) {
+  return {
+    id: item.id,
+    descripcion: item.descripcion,
+    created_at: item.createdAt,
+    paciente_id: item.pacienteId,
+    paciente_nombre: item.pacienteNombre,
+    duenio_nombre: item.duenioNombre,
+  };
+}
 
 export async function create({ veterinariaId, pacienteId, usuarioId, descripcion }) {
-  const result = await pool.query(
-    `INSERT INTO alertas (veterinaria_id, paciente_id, usuario_id, descripcion)
-     VALUES ($1, $2, $3, $4)
-     RETURNING id`,
-    [veterinariaId, pacienteId, usuarioId, descripcion]
+  const pacienteResult = await dynamo.send(new GetCommand({ TableName: TABLE, Key: { PK: vetPk(veterinariaId), SK: pacienteSk(pacienteId) } }));
+  const paciente = pacienteResult.Item;
+
+  const id = crypto.randomUUID();
+  const item = {
+    PK: vetPk(veterinariaId),
+    SK: alertaSk(pacienteId, id),
+    tipo: "ALERTA",
+    id,
+    veterinariaId,
+    pacienteId,
+    usuarioId,
+    descripcion,
+    pacienteNombre: paciente?.nombre,
+    duenioNombre: paciente?.duenioNombre,
+    createdAt: new Date().toISOString(),
+    GSI1PK: idGsiPk(id),
+    GSI1SK: idGsiPk(id),
+  };
+  await dynamo.send(new PutCommand({ TableName: TABLE, Item: item }));
+  return sanitize(item);
+}
+
+async function findRaw({ id, veterinariaId }) {
+  const result = await dynamo.send(
+    new QueryCommand({
+      TableName: TABLE,
+      IndexName: "GSI1",
+      KeyConditionExpression: "GSI1PK = :pk",
+      ExpressionAttributeValues: { ":pk": idGsiPk(id) },
+      Limit: 1,
+    })
   );
-  return findById({ id: result.rows[0].id, veterinariaId });
+  const item = result.Items?.[0];
+  return item && item.PK === vetPk(veterinariaId) ? item : null;
 }
 
 export async function findById({ id, veterinariaId }) {
-  const result = await pool.query(`${SELECT_CON_PACIENTE} WHERE a.id = $1 AND a.veterinaria_id = $2`, [
-    id,
-    veterinariaId,
-  ]);
-  return result.rows[0] ?? null;
+  const item = await findRaw({ id, veterinariaId });
+  return item ? sanitize(item) : null;
 }
 
 export async function listByPaciente({ veterinariaId, pacienteId }) {
-  const result = await pool.query(
-    `${SELECT_CON_PACIENTE}
-     WHERE a.veterinaria_id = $1 AND a.paciente_id = $2
-     ORDER BY a.created_at DESC`,
-    [veterinariaId, pacienteId]
+  const result = await dynamo.send(
+    new QueryCommand({
+      TableName: TABLE,
+      KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
+      ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": alertaSkPrefix(pacienteId) },
+    })
   );
-  return result.rows;
+  const items = (result.Items ?? []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return items.map(sanitize);
 }
 
 export async function update({ id, veterinariaId, descripcion }) {
-  const result = await pool.query(
-    `UPDATE alertas SET descripcion = $3 WHERE id = $1 AND veterinaria_id = $2 RETURNING id`,
-    [id, veterinariaId, descripcion]
-  );
-  if (!result.rows[0]) {
-    return null;
-  }
-  return findById({ id, veterinariaId });
+  const existing = await findRaw({ id, veterinariaId });
+  if (!existing) return null;
+
+  const item = { ...existing, descripcion };
+  await dynamo.send(new PutCommand({ TableName: TABLE, Item: item }));
+  return sanitize(item);
 }
 
 export async function remove({ id, veterinariaId }) {
-  const result = await pool.query(`DELETE FROM alertas WHERE id = $1 AND veterinaria_id = $2 RETURNING id`, [
-    id,
-    veterinariaId,
-  ]);
-  return Boolean(result.rows[0]);
+  const existing = await findRaw({ id, veterinariaId });
+  if (!existing) return false;
+
+  await dynamo.send(new DeleteCommand({ TableName: TABLE, Key: { PK: existing.PK, SK: existing.SK } }));
+  return true;
 }

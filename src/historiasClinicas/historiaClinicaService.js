@@ -28,6 +28,8 @@ async function resolverItems({ veterinariaId, items }) {
     const plazoUnidad = entrada.plazoUnidad ?? catalogoItem.plazo_unidad;
     resueltos.push({
       itemId: entrada.itemId,
+      tipo: catalogoItem.tipo,
+      nombre: catalogoItem.nombre,
       fechaAplicacion: entrada.fechaAplicacion,
       plazoCantidad,
       plazoUnidad,
@@ -64,8 +66,8 @@ export async function listByPaciente({ veterinariaId, pacienteId }) {
 
 export async function getById({ id, veterinariaId, pacienteId }) {
   await assertPacienteExiste({ pacienteId, veterinariaId });
-  const historia = await historiaClinicaRepository.findByIdConItems({ id, veterinariaId });
-  if (!historia || historia.paciente_id !== pacienteId) {
+  const historia = await historiaClinicaRepository.findByIdConItems({ id, veterinariaId, pacienteId });
+  if (!historia) {
     throw new ApiError(404, "Consulta no encontrada");
   }
   return historia;

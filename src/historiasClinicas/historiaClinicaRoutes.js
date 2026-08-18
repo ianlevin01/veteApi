@@ -1,19 +1,11 @@
 import { Router } from "express";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
-import { ApiError } from "../middlewares/errorHandler.js";
+import { parseId } from "../middlewares/parseId.js";
 import * as historiaClinicaService from "./historiaClinicaService.js";
 
 export const historiaClinicaRoutes = Router({ mergeParams: true });
 
 historiaClinicaRoutes.use(authMiddleware);
-
-function parseId(value, label) {
-  const id = Number(value);
-  if (!Number.isInteger(id)) {
-    throw new ApiError(400, `${label} invalido`);
-  }
-  return id;
-}
 
 function parsePacienteId(req) {
   return parseId(req.params.pacienteId, "Id de paciente");

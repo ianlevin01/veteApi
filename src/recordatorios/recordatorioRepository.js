@@ -1,35 +1,71 @@
-import { pool } from "../database/pool.js";
+import { DeleteCommand, GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { dynamo, TABLE } from "../database/dynamoClient.js";
+import { vetPk, pacienteSk, recordatorioSkPrefix, idGsiPk } from "../database/keys.js";
 
-const SELECT_BASE = `
-  SELECT r.id, r.fecha_aplicacion, r.plazo_cantidad, r.plazo_unidad, r.fecha_vencimiento, r.updated_at,
-         p.id AS paciente_id, p.nombre AS paciente_nombre,
-         d.nombre AS duenio_nombre,
-         ri.id AS item_id, ri.tipo, ri.nombre AS item_nombre
-  FROM recordatorios r
-  JOIN pacientes p ON p.id = r.paciente_id
-  JOIN duenios d ON d.id = p.duenio_id
-  JOIN recordatorio_items ri ON ri.id = r.item_id
-`;
+async function enriquecerConPaciente(items, veterinariaId) {
+  const pacienteIds = [...new Set(items.map((item) => item.pacienteId))];
+  const pacientes = await Promise.all(
+    pacienteIds.map((id) => dynamo.send(new GetCommand({ TableName: TABLE, Key: { PK: vetPk(veterinariaId), SK: pacienteSk(id) } })))
+  );
+  const porId = new Map(pacientes.map((r) => [r.Item?.id, r.Item]));
+
+  return items.map((item) => {
+    const paciente = porId.get(item.pacienteId);
+    return {
+      id: item.id,
+      fecha_aplicacion: item.fechaAplicacion,
+      plazo_cantidad: item.plazoCantidad,
+      plazo_unidad: item.plazoUnidad,
+      fecha_vencimiento: item.fechaVencimiento,
+      updated_at: item.updatedAt,
+      paciente_id: item.pacienteId,
+      paciente_nombre: paciente?.nombre,
+      duenio_nombre: paciente?.duenioNombre,
+      item_id: item.itemId,
+      tipo: item.tipoItem,
+      item_nombre: item.nombreItem,
+    };
+  });
+}
 
 export async function listByPaciente({ veterinariaId, pacienteId }) {
-  const result = await pool.query(
-    `${SELECT_BASE} WHERE r.veterinaria_id = $1 AND r.paciente_id = $2 ORDER BY r.fecha_vencimiento ASC`,
-    [veterinariaId, pacienteId]
+  const result = await dynamo.send(
+    new QueryCommand({
+      TableName: TABLE,
+      KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
+      ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": recordatorioSkPrefix(pacienteId) },
+    })
   );
-  return result.rows;
+  const items = (result.Items ?? []).sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
+  return enriquecerConPaciente(items, veterinariaId);
 }
 
 export async function listByVeterinaria({ veterinariaId }) {
-  const result = await pool.query(`${SELECT_BASE} WHERE r.veterinaria_id = $1 ORDER BY r.fecha_vencimiento ASC`, [
-    veterinariaId,
-  ]);
-  return result.rows;
+  const result = await dynamo.send(
+    new QueryCommand({
+      TableName: TABLE,
+      KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
+      FilterExpression: "tipo = :tipo",
+      ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": "PACIENTE#", ":tipo": "RECORDATORIO" },
+    })
+  );
+  const items = (result.Items ?? []).sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
+  return enriquecerConPaciente(items, veterinariaId);
 }
 
 export async function remove({ id, veterinariaId }) {
-  const result = await pool.query(`DELETE FROM recordatorios WHERE id = $1 AND veterinaria_id = $2 RETURNING id`, [
-    id,
-    veterinariaId,
-  ]);
-  return Boolean(result.rows[0]);
+  const result = await dynamo.send(
+    new QueryCommand({
+      TableName: TABLE,
+      IndexName: "GSI1",
+      KeyConditionExpression: "GSI1PK = :pk",
+      ExpressionAttributeValues: { ":pk": idGsiPk(id) },
+      Limit: 1,
+    })
+  );
+  const item = result.Items?.[0];
+  if (!item || item.PK !== vetPk(veterinariaId)) return false;
+
+  await dynamo.send(new DeleteCommand({ TableName: TABLE, Key: { PK: item.PK, SK: item.SK } }));
+  return true;
 }

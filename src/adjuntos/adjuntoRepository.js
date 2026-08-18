@@ -1,37 +1,70 @@
-import { pool } from "../database/pool.js";
+import crypto from "node:crypto";
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { dynamo, TABLE } from "../database/dynamoClient.js";
+import { vetPk, adjuntoSk, historiaGsiPk } from "../database/keys.js";
 
-const COLUMNAS = "id, veterinaria_id, historia_id, usuario_id, s3_key, nombre_archivo, content_type, tamano_bytes, subido, created_at";
+function sanitize(item) {
+  return {
+    id: item.id,
+    veterinaria_id: item.veterinariaId,
+    historia_id: item.historiaId,
+    usuario_id: item.usuarioId,
+    s3_key: item.s3Key,
+    nombre_archivo: item.nombreArchivo,
+    content_type: item.contentType,
+    tamano_bytes: item.tamanoBytes,
+    subido: item.subido,
+    created_at: item.createdAt,
+  };
+}
 
 export async function create({ veterinariaId, historiaId, usuarioId, s3Key, nombreArchivo, contentType, tamanoBytes, subido }) {
-  const result = await pool.query(
-    `INSERT INTO adjuntos (veterinaria_id, historia_id, usuario_id, s3_key, nombre_archivo, content_type, tamano_bytes, subido)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     RETURNING ${COLUMNAS}`,
-    [veterinariaId, historiaId, usuarioId, s3Key, nombreArchivo, contentType, tamanoBytes ?? null, Boolean(subido)]
-  );
-  return result.rows[0];
+  const id = crypto.randomUUID();
+  const item = {
+    PK: vetPk(veterinariaId),
+    SK: adjuntoSk(id),
+    tipo: "ADJUNTO",
+    id,
+    veterinariaId,
+    historiaId,
+    usuarioId,
+    s3Key,
+    nombreArchivo,
+    contentType,
+    tamanoBytes: tamanoBytes ?? null,
+    subido: Boolean(subido),
+    createdAt: new Date().toISOString(),
+    GSI1PK: historiaGsiPk(historiaId),
+    GSI1SK: adjuntoSk(id),
+  };
+  await dynamo.send(new PutCommand({ TableName: TABLE, Item: item }));
+  return sanitize(item);
 }
 
 export async function findById({ id, veterinariaId }) {
-  const result = await pool.query(`SELECT ${COLUMNAS} FROM adjuntos WHERE id = $1 AND veterinaria_id = $2`, [
-    id,
-    veterinariaId,
-  ]);
-  return result.rows[0] ?? null;
+  const result = await dynamo.send(new GetCommand({ TableName: TABLE, Key: { PK: vetPk(veterinariaId), SK: adjuntoSk(id) } }));
+  return result.Item ? sanitize(result.Item) : null;
 }
 
 export async function listByHistoria({ veterinariaId, historiaId }) {
-  const result = await pool.query(
-    `SELECT ${COLUMNAS} FROM adjuntos WHERE veterinaria_id = $1 AND historia_id = $2 ORDER BY created_at ASC`,
-    [veterinariaId, historiaId]
+  const result = await dynamo.send(
+    new QueryCommand({
+      TableName: TABLE,
+      IndexName: "GSI1",
+      KeyConditionExpression: "GSI1PK = :pk",
+      ExpressionAttributeValues: { ":pk": historiaGsiPk(historiaId) },
+    })
   );
-  return result.rows;
+  const items = (result.Items ?? []).filter((item) => item.PK === vetPk(veterinariaId));
+  items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return items.map(sanitize);
 }
 
 export async function remove({ id, veterinariaId }) {
-  const result = await pool.query(`DELETE FROM adjuntos WHERE id = $1 AND veterinaria_id = $2 RETURNING s3_key`, [
-    id,
-    veterinariaId,
-  ]);
-  return result.rows[0] ?? null;
+  const key = { PK: vetPk(veterinariaId), SK: adjuntoSk(id) };
+  const existing = await dynamo.send(new GetCommand({ TableName: TABLE, Key: key }));
+  if (!existing.Item) return null;
+
+  await dynamo.send(new DeleteCommand({ TableName: TABLE, Key: key }));
+  return sanitize(existing.Item);
 }

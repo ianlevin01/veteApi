@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
-import { ApiError } from "../middlewares/errorHandler.js";
+import { parseId } from "../middlewares/parseId.js";
 import * as duenioService from "./duenioService.js";
 
 export const duenioRoutes = Router();
@@ -18,19 +18,13 @@ duenioRoutes.get("/", async (req, res) => {
 });
 
 duenioRoutes.get("/:id", async (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id)) {
-    throw new ApiError(400, "Id invalido");
-  }
+  const id = parseId(req.params.id, "Id de duenio");
   const duenio = await duenioService.getById({ id, veterinariaId: req.veterinariaId });
   res.json(duenio);
 });
 
 duenioRoutes.patch("/:id", async (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id)) {
-    throw new ApiError(400, "Id invalido");
-  }
+  const id = parseId(req.params.id, "Id de duenio");
   const duenio = await duenioService.update({ id, veterinariaId: req.veterinariaId, ...req.body });
   res.json(duenio);
 });

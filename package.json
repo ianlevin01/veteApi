@@ -6,7 +6,7 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "migrate": "node-pg-migrate",
+    "create-table": "node scripts/createDynamoTable.js",
     "index": "nodemon src/server.js"
   },
   "keywords": [],
@@ -15,7 +15,9 @@
   "description": "API para sistema de gestion de veterinarias",
   "type": "module",
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1111.0",
     "@aws-sdk/client-s3": "^3.1101.0",
+    "@aws-sdk/lib-dynamodb": "^3.1111.0",
     "@aws-sdk/s3-presigned-post": "^3.1101.0",
     "@aws-sdk/s3-request-presigner": "^3.1101.0",
     "bcrypt": "^6.0.0",
@@ -25,11 +27,9 @@
     "jsonwebtoken": "^9.0.3",
     "morgan": "^1.11.0",
     "multer": "^2.2.0",
-    "openai": "^7.4.0",
-    "pg": "^8.22.0"
+    "openai": "^7.4.0"
   },
   "devDependencies": {
-    "node-pg-migrate": "^9.0.0",
     "nodemon": "^3.1.14"
   }
 }

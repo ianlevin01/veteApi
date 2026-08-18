@@ -28,21 +28,30 @@ function sanitize(row) {
   };
 }
 
-async function resolveDuenioId({ veterinariaId, duenioId, duenioNuevo }) {
+async function resolveDuenio({ veterinariaId, duenioId, duenioNuevo }) {
   if (duenioId) {
     const duenio = await duenioRepository.findById({ id: duenioId, veterinariaId });
     if (!duenio) {
       throw new ApiError(404, "Duenio no encontrado");
     }
-    return duenio.id;
+    return duenio;
   }
 
   if (!duenioNuevo?.nombre) {
     throw new ApiError(400, "Falta el duenio: elegi uno existente o cargá sus datos");
   }
 
-  const creado = await duenioRepository.create({ veterinariaId, ...duenioNuevo });
-  return creado.id;
+  return duenioRepository.create({ veterinariaId, ...duenioNuevo });
+}
+
+function duenioFields(duenio) {
+  return {
+    duenioId: duenio.id,
+    duenioNombre: duenio.nombre,
+    duenioTelefono: duenio.telefono,
+    duenioEmail: duenio.email,
+    duenioDireccion: duenio.direccion,
+  };
 }
 
 function validatePacienteBase({ nombre, especie }) {
@@ -56,8 +65,8 @@ function validatePacienteBase({ nombre, especie }) {
 
 export async function create({ veterinariaId, duenioId, duenioNuevo, ...pacienteData }) {
   validatePacienteBase(pacienteData);
-  const resolvedDuenioId = await resolveDuenioId({ veterinariaId, duenioId, duenioNuevo });
-  const row = await pacienteRepository.create({ veterinariaId, duenioId: resolvedDuenioId, ...pacienteData });
+  const duenio = await resolveDuenio({ veterinariaId, duenioId, duenioNuevo });
+  const row = await pacienteRepository.create({ veterinariaId, ...duenioFields(duenio), ...pacienteData });
   return sanitize(row);
 }
 
@@ -76,8 +85,8 @@ export async function getById({ id, veterinariaId }) {
 
 export async function update({ id, veterinariaId, duenioId, duenioNuevo, ...pacienteData }) {
   validatePacienteBase(pacienteData);
-  const resolvedDuenioId = await resolveDuenioId({ veterinariaId, duenioId, duenioNuevo });
-  const row = await pacienteRepository.update({ id, veterinariaId, duenioId: resolvedDuenioId, ...pacienteData });
+  const duenio = await resolveDuenio({ veterinariaId, duenioId, duenioNuevo });
+  const row = await pacienteRepository.update({ id, veterinariaId, ...duenioFields(duenio), ...pacienteData });
   if (!row) {
     throw new ApiError(404, "Paciente no encontrado");
   }

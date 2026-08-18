@@ -1,82 +1,38 @@
-import { pool } from "../database/pool.js";
+import crypto from "node:crypto";
+import { PutCommand, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { dynamo, TABLE } from "../database/dynamoClient.js";
+import { vetPk, pacienteSk, vetDuenioGsiPk } from "../database/keys.js";
 
-const SELECT_CON_DUENIO = `
-  SELECT p.id, p.nombre, p.especie, p.raza, p.sexo, p.fecha_nacimiento, p.peso, p.color,
-         p.esterilizado, p.microchip, p.activo, p.created_at,
-         d.id AS duenio_id, d.nombre AS duenio_nombre, d.telefono AS duenio_telefono,
-         d.email AS duenio_email, d.direccion AS duenio_direccion
-  FROM pacientes p
-  JOIN duenios d ON d.id = p.duenio_id
-`;
-
-export async function create({
-  veterinariaId,
-  duenioId,
-  nombre,
-  especie,
-  raza,
-  sexo,
-  fechaNacimiento,
-  peso,
-  color,
-  esterilizado,
-  microchip,
-}) {
-  const result = await pool.query(
-    `INSERT INTO pacientes
-       (veterinaria_id, duenio_id, nombre, especie, raza, sexo, fecha_nacimiento, peso, color, esterilizado, microchip)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-     RETURNING id`,
-    [
-      veterinariaId,
-      duenioId,
-      nombre,
-      especie,
-      raza ?? null,
-      sexo ?? null,
-      fechaNacimiento ?? null,
-      peso ?? null,
-      color ?? null,
-      Boolean(esterilizado),
-      microchip ?? null,
-    ]
-  );
-  return findById({ id: result.rows[0].id, veterinariaId });
+function sanitize(item) {
+  return {
+    id: item.id,
+    nombre: item.nombre,
+    especie: item.especie,
+    raza: item.raza,
+    sexo: item.sexo,
+    fecha_nacimiento: item.fechaNacimiento,
+    peso: item.peso,
+    color: item.color,
+    esterilizado: item.esterilizado,
+    microchip: item.microchip,
+    activo: item.activo,
+    created_at: item.createdAt,
+    duenio_id: item.duenioId,
+    duenio_nombre: item.duenioNombre,
+    duenio_telefono: item.duenioTelefono,
+    duenio_email: item.duenioEmail,
+    duenio_direccion: item.duenioDireccion,
+  };
 }
 
-export async function findById({ id, veterinariaId }) {
-  const result = await pool.query(
-    `${SELECT_CON_DUENIO} WHERE p.id = $1 AND p.veterinaria_id = $2`,
-    [id, veterinariaId]
-  );
-  return result.rows[0] ?? null;
-}
-
-export async function belongsToVeterinaria({ id, veterinariaId }) {
-  const result = await pool.query(
-    `SELECT id FROM pacientes WHERE id = $1 AND veterinaria_id = $2`,
-    [id, veterinariaId]
-  );
-  return Boolean(result.rows[0]);
-}
-
-export async function search({ veterinariaId, query }) {
-  const result = await pool.query(
-    `${SELECT_CON_DUENIO}
-     WHERE p.veterinaria_id = $1
-       AND p.activo = true
-       AND ($2::text IS NULL OR p.nombre ILIKE '%' || $2 || '%' OR d.nombre ILIKE '%' || $2 || '%')
-     ORDER BY p.nombre ASC
-     LIMIT 50`,
-    [veterinariaId, query || null]
-  );
-  return result.rows;
-}
-
-export async function update({
+function buildItem({
   id,
   veterinariaId,
   duenioId,
+  duenioNombre,
+  duenioTelefono,
+  duenioEmail,
+  duenioDireccion,
   nombre,
   especie,
   raza,
@@ -86,30 +42,84 @@ export async function update({
   color,
   esterilizado,
   microchip,
+  activo,
+  createdAt,
 }) {
-  const result = await pool.query(
-    `UPDATE pacientes
-     SET duenio_id = $3, nombre = $4, especie = $5, raza = $6, sexo = $7,
-         fecha_nacimiento = $8, peso = $9, color = $10, esterilizado = $11, microchip = $12
-     WHERE id = $1 AND veterinaria_id = $2
-     RETURNING id`,
-    [
-      id,
-      veterinariaId,
-      duenioId,
-      nombre,
-      especie,
-      raza ?? null,
-      sexo ?? null,
-      fechaNacimiento ?? null,
-      peso ?? null,
-      color ?? null,
-      Boolean(esterilizado),
-      microchip ?? null,
-    ]
+  return {
+    PK: vetPk(veterinariaId),
+    SK: pacienteSk(id),
+    tipo: "PACIENTE",
+    id,
+    veterinariaId,
+    duenioId,
+    duenioNombre,
+    duenioTelefono: duenioTelefono ?? null,
+    duenioEmail: duenioEmail ?? null,
+    duenioDireccion: duenioDireccion ?? null,
+    nombre,
+    especie,
+    raza: raza ?? null,
+    sexo: sexo ?? null,
+    fechaNacimiento: fechaNacimiento ?? null,
+    peso: peso ?? null,
+    color: color ?? null,
+    esterilizado: Boolean(esterilizado),
+    microchip: microchip ?? null,
+    activo,
+    createdAt,
+    GSI4PK: vetDuenioGsiPk(veterinariaId, duenioId),
+    GSI4SK: pacienteSk(id),
+  };
+}
+
+export async function create(data) {
+  const id = crypto.randomUUID();
+  const item = buildItem({ ...data, id, activo: true, createdAt: new Date().toISOString() });
+  await dynamo.send(new PutCommand({ TableName: TABLE, Item: item }));
+  return sanitize(item);
+}
+
+export async function findById({ id, veterinariaId }) {
+  const result = await dynamo.send(new GetCommand({ TableName: TABLE, Key: { PK: vetPk(veterinariaId), SK: pacienteSk(id) } }));
+  return result.Item ? sanitize(result.Item) : null;
+}
+
+export async function belongsToVeterinaria({ id, veterinariaId }) {
+  const result = await dynamo.send(
+    new GetCommand({
+      TableName: TABLE,
+      Key: { PK: vetPk(veterinariaId), SK: pacienteSk(id) },
+      ProjectionExpression: "id",
+    })
   );
-  if (!result.rows[0]) {
-    return null;
+  return Boolean(result.Item);
+}
+
+export async function search({ veterinariaId, query }) {
+  const result = await dynamo.send(
+    new QueryCommand({
+      TableName: TABLE,
+      KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
+      FilterExpression: "tipo = :tipo AND activo = :activo",
+      ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": "PACIENTE#", ":tipo": "PACIENTE", ":activo": true },
+    })
+  );
+  let items = result.Items ?? [];
+  if (query) {
+    const needle = query.toLowerCase();
+    items = items.filter(
+      (item) => item.nombre?.toLowerCase().includes(needle) || item.duenioNombre?.toLowerCase().includes(needle)
+    );
   }
-  return findById({ id, veterinariaId });
+  items.sort((a, b) => a.nombre.localeCompare(b.nombre));
+  return items.slice(0, 50).map(sanitize);
+}
+
+export async function update({ id, veterinariaId, ...data }) {
+  const existing = await dynamo.send(new GetCommand({ TableName: TABLE, Key: { PK: vetPk(veterinariaId), SK: pacienteSk(id) } }));
+  if (!existing.Item) return null;
+
+  const item = buildItem({ ...data, id, veterinariaId, activo: existing.Item.activo, createdAt: existing.Item.createdAt });
+  await dynamo.send(new PutCommand({ TableName: TABLE, Item: item }));
+  return sanitize(item);
 }
