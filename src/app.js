@@ -16,11 +16,16 @@ import { iaRoutes } from "./ia/iaRoutes.js";
 export const app = express();
 
 const localhostOriginPattern = /^http:\/\/(localhost|127\.0\.0\.1):\d+$/;
+const vercelPreviewPattern = /^https:\/\/[a-z0-9-]+\.vercel\.app$/;
 
 app.use(
   cors({
     origin(origin, callback) {
-      const isAllowed = !origin || origin === env.corsOrigin || localhostOriginPattern.test(origin);
+      const isAllowed =
+        !origin ||
+        env.corsOrigins.includes(origin) ||
+        localhostOriginPattern.test(origin) ||
+        vercelPreviewPattern.test(origin);
       callback(isAllowed ? null : new Error("Origen no permitido por CORS"), isAllowed);
     },
   })

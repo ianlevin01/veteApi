@@ -16,7 +16,12 @@ export const env = {
     accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m",
     refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "7d",
   },
-  corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
+  // CORS_ORIGIN acepta uno o varios origenes separados por coma, ej:
+  // "https://vete-system.vercel.app,https://ventaz.store"
+  corsOrigins: (process.env.CORS_ORIGIN || "http://localhost:5173")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
   aws: {
     region: required("AWS_REGION"),
     accessKey: required("AWS_ACCESS_KEY"),
