@@ -68,6 +68,7 @@ export async function subir({ veterinariaId, pacienteId, historiaId, usuarioId, 
   await assertHistoriaExiste({ historiaId, pacienteId, veterinariaId });
 
   const tipoResuelto = resolverContentType(nombreArchivo, contentType);
+  console.log("[adjuntos] subir:", { nombreArchivo, contentTypeReportado: contentType, tipoResuelto });
   if (!tipoResuelto) {
     throw new ApiError(400, `Tipo de archivo no permitido, debe ser: ${CONTENT_TYPES_VALIDOS.join(", ")}`);
   }

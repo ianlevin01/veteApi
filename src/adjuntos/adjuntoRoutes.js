@@ -17,6 +17,9 @@ const upload = multer({
 function parseUpload(req, res) {
   return new Promise((resolve, reject) => {
     upload(req, res, (err) => {
+      if (err) {
+        console.warn("[adjuntos] multer error:", err.name, err.code, err.message);
+      }
       if (err instanceof multer.MulterError) {
         reject(
           new ApiError(
@@ -27,6 +30,10 @@ function parseUpload(req, res) {
       } else if (err) {
         reject(err);
       } else {
+        console.log(
+          "[adjuntos] archivo recibido:",
+          req.file ? { originalname: req.file.originalname, mimetype: req.file.mimetype, size: req.file.size } : "ninguno"
+        );
         resolve();
       }
     });
