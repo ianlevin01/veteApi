@@ -7,9 +7,44 @@ import { env } from "../config/env.js";
 import * as adjuntoRepository from "./adjuntoRepository.js";
 import * as historiaClinicaRepository from "../historiasClinicas/historiaClinicaRepository.js";
 
-export const CONTENT_TYPES_VALIDOS = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"];
+export const CONTENT_TYPES_VALIDOS = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/heic",
+  "image/heif",
+  "application/pdf",
+];
 export const MAX_BYTES = 15 * 1024 * 1024;
 const URL_EXPIRACION_SEGUNDOS = 300;
+
+// Las fotos sacadas directo con la camara del celular a veces llegan con un
+// content-type vacio o generico ("application/octet-stream") en vez del real
+// -es un problema conocido de varios navegadores moviles, no algo que
+// podamos evitar del lado del cliente-, asi que si el tipo reportado no es
+// uno de los validos, lo inferimos por la extension del nombre de archivo
+// en vez de rechazar el adjunto directamente.
+const EXTENSION_A_TIPO = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
+  ".pdf": "application/pdf",
+};
+
+function resolverContentType(nombreArchivo, contentTypeReportado) {
+  if (CONTENT_TYPES_VALIDOS.includes(contentTypeReportado)) {
+    return contentTypeReportado;
+  }
+  const punto = nombreArchivo?.lastIndexOf(".") ?? -1;
+  if (punto < 0) return null;
+  const extension = nombreArchivo.slice(punto).toLowerCase();
+  return EXTENSION_A_TIPO[extension] ?? null;
+}
 
 function sanitize(row) {
   return {
@@ -32,7 +67,8 @@ async function assertHistoriaExiste({ historiaId, pacienteId, veterinariaId }) {
 export async function subir({ veterinariaId, pacienteId, historiaId, usuarioId, nombreArchivo, contentType, buffer }) {
   await assertHistoriaExiste({ historiaId, pacienteId, veterinariaId });
 
-  if (!CONTENT_TYPES_VALIDOS.includes(contentType)) {
+  const tipoResuelto = resolverContentType(nombreArchivo, contentType);
+  if (!tipoResuelto) {
     throw new ApiError(400, `Tipo de archivo no permitido, debe ser: ${CONTENT_TYPES_VALIDOS.join(", ")}`);
   }
 
@@ -44,7 +80,7 @@ export async function subir({ veterinariaId, pacienteId, historiaId, usuarioId, 
         Bucket: env.aws.bucket,
         Key: s3Key,
         Body: buffer,
-        ContentType: contentType,
+        ContentType: tipoResuelto,
       })
     );
   } catch (err) {
@@ -58,7 +94,7 @@ export async function subir({ veterinariaId, pacienteId, historiaId, usuarioId, 
     usuarioId,
     s3Key,
     nombreArchivo,
-    contentType,
+    contentType: tipoResuelto,
     tamanoBytes: buffer.length,
     subido: true,
   });

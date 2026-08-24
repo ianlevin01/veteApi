@@ -5,12 +5,13 @@ import { ApiError } from "../middlewares/errorHandler.js";
 import { parseId } from "../middlewares/parseId.js";
 import * as adjuntoService from "./adjuntoService.js";
 
+// No filtramos por content-type aca: las fotos sacadas con la camara del celular
+// a veces llegan con un mimetype vacio o generico, y terminariamos rechazando
+// archivos validos. La validacion real (con fallback a la extension del nombre)
+// se hace en adjuntoService.subir.
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: adjuntoService.MAX_BYTES },
-  fileFilter(req, file, cb) {
-    cb(null, adjuntoService.CONTENT_TYPES_VALIDOS.includes(file.mimetype));
-  },
 }).single("archivo");
 
 function parseUpload(req, res) {
