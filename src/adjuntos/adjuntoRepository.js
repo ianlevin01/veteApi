@@ -1,13 +1,14 @@
 import crypto from "node:crypto";
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { dynamo, TABLE } from "../database/dynamoClient.js";
-import { vetPk, adjuntoSk, historiaGsiPk } from "../database/keys.js";
+import { vetPk, adjuntoSk, historiaGsiPk, pacienteAnalisisGsiPk } from "../database/keys.js";
 
 function sanitize(item) {
   return {
     id: item.id,
     veterinaria_id: item.veterinariaId,
-    historia_id: item.historiaId,
+    historia_id: item.historiaId ?? null,
+    paciente_id: item.pacienteId ?? null,
     usuario_id: item.usuarioId,
     s3_key: item.s3Key,
     nombre_archivo: item.nombreArchivo,
@@ -18,7 +19,7 @@ function sanitize(item) {
   };
 }
 
-export async function create({ veterinariaId, historiaId, usuarioId, s3Key, nombreArchivo, contentType, tamanoBytes, subido }) {
+export async function create({ veterinariaId, historiaId, pacienteId, usuarioId, s3Key, nombreArchivo, contentType, tamanoBytes, subido }) {
   const id = crypto.randomUUID();
   const item = {
     PK: vetPk(veterinariaId),
@@ -26,7 +27,8 @@ export async function create({ veterinariaId, historiaId, usuarioId, s3Key, nomb
     tipo: "ADJUNTO",
     id,
     veterinariaId,
-    historiaId,
+    historiaId: historiaId ?? null,
+    pacienteId: pacienteId ?? null,
     usuarioId,
     s3Key,
     nombreArchivo,
@@ -34,7 +36,7 @@ export async function create({ veterinariaId, historiaId, usuarioId, s3Key, nomb
     tamanoBytes: tamanoBytes ?? null,
     subido: Boolean(subido),
     createdAt: new Date().toISOString(),
-    GSI1PK: historiaGsiPk(historiaId),
+    GSI1PK: historiaId ? historiaGsiPk(historiaId) : pacienteAnalisisGsiPk(pacienteId),
     GSI1SK: adjuntoSk(id),
   };
   await dynamo.send(new PutCommand({ TableName: TABLE, Item: item }));
@@ -46,18 +48,26 @@ export async function findById({ id, veterinariaId }) {
   return result.Item ? sanitize(result.Item) : null;
 }
 
-export async function listByHistoria({ veterinariaId, historiaId }) {
+async function listByGsi1Pk({ veterinariaId, gsi1Pk }) {
   const result = await dynamo.send(
     new QueryCommand({
       TableName: TABLE,
       IndexName: "GSI1",
       KeyConditionExpression: "GSI1PK = :pk",
-      ExpressionAttributeValues: { ":pk": historiaGsiPk(historiaId) },
+      ExpressionAttributeValues: { ":pk": gsi1Pk },
     })
   );
   const items = (result.Items ?? []).filter((item) => item.PK === vetPk(veterinariaId));
   items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   return items.map(sanitize);
+}
+
+export async function listByHistoria({ veterinariaId, historiaId }) {
+  return listByGsi1Pk({ veterinariaId, gsi1Pk: historiaGsiPk(historiaId) });
+}
+
+export async function listByPaciente({ veterinariaId, pacienteId }) {
+  return listByGsi1Pk({ veterinariaId, gsi1Pk: pacienteAnalisisGsiPk(pacienteId) });
 }
 
 export async function remove({ id, veterinariaId }) {

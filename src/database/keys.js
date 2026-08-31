@@ -27,6 +27,7 @@ export const userEmailPk = (email) => `USEREMAIL#${email.toLowerCase()}`;
 export const idGsiPk = (id) => `ID#${id}`;
 export const emailGsiPk = (email) => `EMAIL#${email.toLowerCase()}`;
 export const historiaGsiPk = (historiaId) => `HISTORIA#${historiaId}`;
+export const pacienteAnalisisGsiPk = (pacienteId) => `PACIENTE#${pacienteId}#ANALISIS`;
 export const pacienteItemGsiPk = (pacienteId, itemId) => `PACIENTE#${pacienteId}#ITEM#${itemId}`;
 export const fechaGsiSk = (fecha, historiaId) => `FECHA#${fecha}#${historiaId}`;
 export const vetDuenioGsiPk = (vetId, duenioId) => `VET#${vetId}#DUENIO#${duenioId}`;

@@ -6,6 +6,7 @@ import { s3Client } from "../storage/s3Client.js";
 import { env } from "../config/env.js";
 import * as adjuntoRepository from "./adjuntoRepository.js";
 import * as historiaClinicaRepository from "../historiasClinicas/historiaClinicaRepository.js";
+import * as pacienteRepository from "../pacientes/pacienteRepository.js";
 
 export const CONTENT_TYPES_VALIDOS = [
   "image/jpeg",
@@ -64,16 +65,21 @@ async function assertHistoriaExiste({ historiaId, pacienteId, veterinariaId }) {
   }
 }
 
-export async function subir({ veterinariaId, pacienteId, historiaId, usuarioId, nombreArchivo, contentType, buffer }) {
-  await assertHistoriaExiste({ historiaId, pacienteId, veterinariaId });
+async function assertPacienteExiste({ pacienteId, veterinariaId }) {
+  const paciente = await pacienteRepository.findById({ id: pacienteId, veterinariaId });
+  if (!paciente) {
+    throw new ApiError(404, "Paciente no encontrado");
+  }
+}
 
+async function subirArchivo({ veterinariaId, pacienteId, historiaId, usuarioId, nombreArchivo, contentType, buffer, carpeta }) {
   const tipoResuelto = resolverContentType(nombreArchivo, contentType);
   console.log("[adjuntos] subir:", { nombreArchivo, contentTypeReportado: contentType, tipoResuelto });
   if (!tipoResuelto) {
     throw new ApiError(400, `Tipo de archivo no permitido, debe ser: ${CONTENT_TYPES_VALIDOS.join(", ")}`);
   }
 
-  const s3Key = `veterinarias/${veterinariaId}/historias/${historiaId}/${crypto.randomUUID()}-${nombreArchivo}`;
+  const s3Key = `veterinarias/${veterinariaId}/${carpeta}/${crypto.randomUUID()}-${nombreArchivo}`;
 
   try {
     await s3Client.send(
@@ -92,6 +98,7 @@ export async function subir({ veterinariaId, pacienteId, historiaId, usuarioId, 
   const adjunto = await adjuntoRepository.create({
     veterinariaId,
     historiaId,
+    pacienteId,
     usuarioId,
     s3Key,
     nombreArchivo,
@@ -103,9 +110,43 @@ export async function subir({ veterinariaId, pacienteId, historiaId, usuarioId, 
   return sanitize(adjunto);
 }
 
+export async function subir({ veterinariaId, pacienteId, historiaId, usuarioId, nombreArchivo, contentType, buffer }) {
+  await assertHistoriaExiste({ historiaId, pacienteId, veterinariaId });
+  return subirArchivo({
+    veterinariaId,
+    pacienteId,
+    historiaId,
+    usuarioId,
+    nombreArchivo,
+    contentType,
+    buffer,
+    carpeta: `historias/${historiaId}`,
+  });
+}
+
 export async function listByHistoria({ veterinariaId, pacienteId, historiaId }) {
   await assertHistoriaExiste({ historiaId, pacienteId, veterinariaId });
   const rows = await adjuntoRepository.listByHistoria({ veterinariaId, historiaId });
+  return rows.filter((r) => r.subido).map(sanitize);
+}
+
+export async function subirAnalisis({ veterinariaId, pacienteId, usuarioId, nombreArchivo, contentType, buffer }) {
+  await assertPacienteExiste({ pacienteId, veterinariaId });
+  return subirArchivo({
+    veterinariaId,
+    pacienteId,
+    historiaId: null,
+    usuarioId,
+    nombreArchivo,
+    contentType,
+    buffer,
+    carpeta: `pacientes/${pacienteId}/analisis`,
+  });
+}
+
+export async function listByPaciente({ veterinariaId, pacienteId }) {
+  await assertPacienteExiste({ pacienteId, veterinariaId });
+  const rows = await adjuntoRepository.listByPaciente({ veterinariaId, pacienteId });
   return rows.filter((r) => r.subido).map(sanitize);
 }
 

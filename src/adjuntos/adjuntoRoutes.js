@@ -72,6 +72,35 @@ adjuntoRoutes.post("/", async (req, res) => {
   res.status(201).json(adjunto);
 });
 
+export const analisisRoutes = Router({ mergeParams: true });
+
+analisisRoutes.use(authMiddleware);
+
+analisisRoutes.get("/", async (req, res) => {
+  const pacienteId = parseId(req.params.pacienteId, "Id de paciente");
+  const analisis = await adjuntoService.listByPaciente({ veterinariaId: req.veterinariaId, pacienteId });
+  res.json(analisis);
+});
+
+analisisRoutes.post("/", async (req, res) => {
+  const pacienteId = parseId(req.params.pacienteId, "Id de paciente");
+
+  await parseUpload(req, res);
+  if (!req.file) {
+    throw new ApiError(400, "Falta el archivo (campo 'archivo')");
+  }
+
+  const analisis = await adjuntoService.subirAnalisis({
+    veterinariaId: req.veterinariaId,
+    pacienteId,
+    usuarioId: req.usuarioId,
+    nombreArchivo: req.file.originalname,
+    contentType: req.file.mimetype,
+    buffer: req.file.buffer,
+  });
+  res.status(201).json(analisis);
+});
+
 export const adjuntoGlobalRoutes = Router();
 
 adjuntoGlobalRoutes.use(authMiddleware);

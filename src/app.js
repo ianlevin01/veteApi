@@ -10,7 +10,7 @@ import { historiaClinicaRoutes } from "./historiasClinicas/historiaClinicaRoutes
 import { alertaRoutes, alertaGlobalRoutes } from "./alertas/alertaRoutes.js";
 import { recordatorioItemRoutes } from "./recordatorioItems/recordatorioItemRoutes.js";
 import { recordatorioRoutes, recordatorioGlobalRoutes } from "./recordatorios/recordatorioRoutes.js";
-import { adjuntoRoutes, adjuntoGlobalRoutes } from "./adjuntos/adjuntoRoutes.js";
+import { adjuntoRoutes, adjuntoGlobalRoutes, analisisRoutes } from "./adjuntos/adjuntoRoutes.js";
 import { iaRoutes } from "./ia/iaRoutes.js";
 
 export const app = express();
@@ -47,6 +47,7 @@ app.use("/api/recordatorio-items", recordatorioItemRoutes);
 app.use("/api/pacientes/:pacienteId/recordatorios", recordatorioRoutes);
 app.use("/api/recordatorios", recordatorioGlobalRoutes);
 app.use("/api/pacientes/:pacienteId/historias/:historiaId/adjuntos", adjuntoRoutes);
+app.use("/api/pacientes/:pacienteId/analisis", analisisRoutes);
 app.use("/api/adjuntos", adjuntoGlobalRoutes);
 app.use("/api/ia", iaRoutes);
 
