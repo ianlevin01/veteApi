@@ -96,15 +96,22 @@ export async function belongsToVeterinaria({ id, veterinariaId }) {
 }
 
 export async function search({ veterinariaId, query }) {
-  const result = await dynamo.send(
-    new QueryCommand({
-      TableName: TABLE,
-      KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
-      FilterExpression: "tipo = :tipo AND activo = :activo",
-      ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": "PACIENTE#", ":tipo": "PACIENTE", ":activo": true },
-    })
-  );
-  let items = result.Items ?? [];
+  let items = [];
+  let ExclusiveStartKey;
+  do {
+    const result = await dynamo.send(
+      new QueryCommand({
+        TableName: TABLE,
+        KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
+        FilterExpression: "tipo = :tipo AND activo = :activo",
+        ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": "PACIENTE#", ":tipo": "PACIENTE", ":activo": true },
+        ExclusiveStartKey,
+      })
+    );
+    items = items.concat(result.Items ?? []);
+    ExclusiveStartKey = result.LastEvaluatedKey;
+  } while (ExclusiveStartKey);
+
   if (query) {
     const needle = query.toLowerCase();
     items = items.filter(
@@ -112,7 +119,7 @@ export async function search({ veterinariaId, query }) {
     );
   }
   items.sort((a, b) => a.nombre.localeCompare(b.nombre));
-  return items.slice(0, 50).map(sanitize);
+  return items.map(sanitize);
 }
 
 export async function update({ id, veterinariaId, ...data }) {

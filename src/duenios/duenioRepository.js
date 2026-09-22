@@ -38,20 +38,27 @@ export async function findById({ id, veterinariaId }) {
 }
 
 export async function search({ veterinariaId, query }) {
-  const result = await dynamo.send(
-    new QueryCommand({
-      TableName: TABLE,
-      KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
-      ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": "DUENIO#" },
-    })
-  );
-  let items = result.Items ?? [];
+  let items = [];
+  let ExclusiveStartKey;
+  do {
+    const result = await dynamo.send(
+      new QueryCommand({
+        TableName: TABLE,
+        KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
+        ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": "DUENIO#" },
+        ExclusiveStartKey,
+      })
+    );
+    items = items.concat(result.Items ?? []);
+    ExclusiveStartKey = result.LastEvaluatedKey;
+  } while (ExclusiveStartKey);
+
   if (query) {
     const needle = query.toLowerCase();
     items = items.filter((item) => item.nombre?.toLowerCase().includes(needle));
   }
   items.sort((a, b) => a.nombre.localeCompare(b.nombre));
-  return items.slice(0, 50).map(sanitize);
+  return items.map(sanitize);
 }
 
 export async function update({ id, veterinariaId, nombre, telefono, email, direccion }) {
