@@ -2,6 +2,11 @@ import { DeleteCommand, GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { dynamo, TABLE } from "../database/dynamoClient.js";
 import { vetPk, pacienteSk, recordatorioSkPrefix, idGsiPk } from "../database/keys.js";
 
+// Los recordatorios de medicamentos que quedaron guardados de antes ya no se muestran.
+function soloVacunas(items) {
+  return (items ?? []).filter((item) => item.tipoItem === "vacuna");
+}
+
 async function enriquecerConPaciente(items, veterinariaId) {
   const pacienteIds = [...new Set(items.map((item) => item.pacienteId))];
   const pacientes = await Promise.all(
@@ -36,7 +41,7 @@ export async function listByPaciente({ veterinariaId, pacienteId }) {
       ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": recordatorioSkPrefix(pacienteId) },
     })
   );
-  const items = (result.Items ?? []).sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
+  const items = soloVacunas(result.Items).sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
   return enriquecerConPaciente(items, veterinariaId);
 }
 
@@ -49,7 +54,7 @@ export async function listByVeterinaria({ veterinariaId }) {
       ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": "PACIENTE#", ":tipo": "RECORDATORIO" },
     })
   );
-  const items = (result.Items ?? []).sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
+  const items = soloVacunas(result.Items).sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
   return enriquecerConPaciente(items, veterinariaId);
 }
 

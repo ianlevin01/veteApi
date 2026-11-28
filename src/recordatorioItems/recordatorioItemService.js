@@ -1,7 +1,7 @@
 import { ApiError } from "../middlewares/errorHandler.js";
 import * as recordatorioItemRepository from "./recordatorioItemRepository.js";
 
-export const TIPOS_VALIDOS = ["vacuna", "medicamento"];
+export const TIPOS_VALIDOS = ["vacuna"];
 export const UNIDADES_VALIDAS = ["dia", "semana", "mes", "anio"];
 
 function sanitize(row) {

@@ -13,15 +13,29 @@ import {
   idGsiPk,
 } from "../database/keys.js";
 
+// Las consultas viejas guardaron anamnesis/tratamiento/diagnostico por separado; las nuevas
+// guardan un unico campo historiaClinica. Al leer, si la consulta es vieja se unen los tres
+// campos con titulos de seccion (sin modificar lo que hay guardado en la base).
+function textoHistoriaClinica(item) {
+  if (typeof item.historiaClinica === "string") return item.historiaClinica;
+
+  const secciones = [
+    ["Anamnesis", item.anamnesis],
+    ["Tratamiento", item.tratamiento],
+    ["Diagnóstico presuntivo", item.diagnosticoPresuntivo],
+  ].filter(([, texto]) => texto && texto.trim());
+  return secciones.map(([titulo, texto]) => `${titulo}: ${texto}`).join("\n\n");
+}
+
 function sanitizeHistoria(item) {
   return {
     id: item.id,
     paciente_id: item.pacienteId,
     fecha: item.fecha,
     motivo_consulta: item.motivoConsulta,
-    diagnostico_presuntivo: item.diagnosticoPresuntivo,
-    tratamiento: item.tratamiento,
-    anamnesis: item.anamnesis,
+    historia_clinica: textoHistoriaClinica(item),
+    cirugia: item.cirugia ?? null,
+    realizada_por: item.realizadaPor ?? null,
     peso_registrado: item.pesoRegistrado,
     created_at: item.createdAt,
   };
@@ -47,9 +61,9 @@ function buildHistoriaItem({
   usuarioId,
   fecha,
   motivoConsulta,
-  diagnosticoPresuntivo,
-  tratamiento,
-  anamnesis,
+  historiaClinica,
+  cirugia,
+  realizadaPor,
   pesoRegistrado,
   createdAt,
 }) {
@@ -63,9 +77,9 @@ function buildHistoriaItem({
     usuarioId,
     fecha: fecha || new Date().toISOString().slice(0, 10),
     motivoConsulta,
-    diagnosticoPresuntivo: diagnosticoPresuntivo ?? null,
-    tratamiento: tratamiento ?? null,
-    anamnesis,
+    historiaClinica,
+    cirugia: cirugia ?? null,
+    realizadaPor,
     pesoRegistrado: pesoRegistrado ?? null,
     createdAt,
   };
@@ -152,9 +166,9 @@ export async function crearConItems({
   usuarioId,
   fecha,
   motivoConsulta,
-  diagnosticoPresuntivo,
-  tratamiento,
-  anamnesis,
+  historiaClinica,
+  cirugia,
+  realizadaPor,
   pesoRegistrado,
   items,
 }) {
@@ -167,9 +181,9 @@ export async function crearConItems({
     usuarioId,
     fecha,
     motivoConsulta,
-    diagnosticoPresuntivo,
-    tratamiento,
-    anamnesis,
+    historiaClinica,
+    cirugia,
+    realizadaPor,
     pesoRegistrado,
     createdAt: now,
   });
@@ -196,9 +210,9 @@ export async function actualizarConItems({
   pacienteId,
   fecha,
   motivoConsulta,
-  diagnosticoPresuntivo,
-  tratamiento,
-  anamnesis,
+  historiaClinica,
+  cirugia,
+  realizadaPor,
   pesoRegistrado,
   items,
 }) {
@@ -213,18 +227,26 @@ export async function actualizarConItems({
       ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": historiaItemSkPrefix(id) },
     })
   );
-  const itemsPrevios = previosResult.Items ?? [];
+  // Los medicamentos ya no se manejan: los que tenga una consulta vieja se dejan intactos
+  // (ni se borran ni disparan recalculo de recordatorios), solo se editan las vacunas.
+  const itemsPrevios = (previosResult.Items ?? []).filter((it) => it.tipoItem === "vacuna");
 
   const now = new Date().toISOString();
   const historiaItem = {
     ...existing.Item,
     fecha: fecha || existing.Item.fecha,
     motivoConsulta,
-    diagnosticoPresuntivo: diagnosticoPresuntivo ?? null,
-    tratamiento: tratamiento ?? null,
-    anamnesis,
+    historiaClinica,
+    cirugia: cirugia ?? null,
+    realizadaPor,
     pesoRegistrado: pesoRegistrado ?? null,
   };
+  // Al guardar en el formato nuevo, el contenido de los 3 campos viejos ya quedo dentro de
+  // historiaClinica, asi que se descartan para no dejar copias desactualizadas.
+  delete historiaItem.anamnesis;
+  delete historiaItem.tratamiento;
+  delete historiaItem.diagnosticoPresuntivo;
+
   const itemsNuevos = items.map((item) => buildHistoriaItemAplicado({ veterinariaId, historiaId: id, pacienteId, item, createdAt: now }));
   const nuevosItemIds = new Set(itemsNuevos.map((it) => it.itemId));
   const aEliminar = itemsPrevios.filter((it) => !nuevosItemIds.has(it.itemId));

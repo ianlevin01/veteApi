@@ -12,19 +12,15 @@ const RESPONSE_SCHEMA = {
       type: ["string", "null"],
       description: "Resumen breve de por que se trajo a la mascota a la consulta (el motivo de la visita).",
     },
-    anamnesis: {
+    historiaClinica: {
       type: ["string", "null"],
       description:
-        "Historia relatada por el dueno y lo observado al ingresar: sintomas, desde cuando, contexto, antecedentes, hallazgos del examen fisico. Es la parte narrativa de la nota.",
+        "Todo el contenido clinico de la ficha transcripto como un unico texto: lo que cuenta el dueno, sintomas, hallazgos del examen fisico, sospecha diagnostica, tratamiento e indicaciones, medicacion recetada. Si la ficha tiene una cirugia, esa parte va en el campo cirugia y no se repite aca.",
     },
-    tratamiento: {
+    cirugia: {
       type: ["string", "null"],
       description:
-        "Lo que se hizo o indico durante la consulta: medicacion recetada, curaciones, procedimientos realizados, indicaciones al dueno para la casa.",
-    },
-    diagnosticoPresuntivo: {
-      type: ["string", "null"],
-      description: "Sospecha diagnostica del veterinario (puede ser una palabra o frase corta, ej: 'esguince leve', 'sano').",
+        "Solo si la ficha describe una cirugia o procedimiento quirurgico realizado (por ejemplo castracion, extraccion, sutura): la descripcion de esa cirugia. Si no hay ninguna, null.",
     },
     pesoRegistrado: { type: ["number", "null"], description: "Peso en kilogramos" },
     itemsDetectados: {
@@ -33,7 +29,7 @@ const RESPONSE_SCHEMA = {
         type: "object",
         additionalProperties: false,
         properties: {
-          tipo: { type: "string", enum: ["vacuna", "medicamento"] },
+          tipo: { type: "string", enum: ["vacuna"] },
           textoOriginal: { type: "string", description: "Texto tal cual aparece escrito en la ficha" },
           fechaAplicacion: { type: ["string", "null"] },
           candidatos: {
@@ -42,7 +38,7 @@ const RESPONSE_SCHEMA = {
               type: "object",
               additionalProperties: false,
               properties: {
-                itemId: { type: "number" },
+                itemId: { type: "string" },
                 nombre: { type: "string" },
               },
               required: ["itemId", "nombre"],
@@ -53,7 +49,7 @@ const RESPONSE_SCHEMA = {
       },
     },
   },
-  required: ["fecha", "motivoConsulta", "anamnesis", "tratamiento", "diagnosticoPresuntivo", "pesoRegistrado", "itemsDetectados"],
+  required: ["fecha", "motivoConsulta", "historiaClinica", "cirugia", "pesoRegistrado", "itemsDetectados"],
 };
 
 function buildPrompt(catalogo) {
@@ -64,11 +60,11 @@ function buildPrompt(catalogo) {
 
 Reglas:
 - Respondé siempre en español.
-- Las fichas de papel casi nunca tienen los campos etiquetados con los nombres exactos "anamnesis", "tratamiento", etc. Van a ser notas escritas corridas, con abreviaturas, en cualquier orden, sin encabezados. Tu trabajo es leer todo el texto de la ficha y distribuirlo en el campo que corresponda segun su contenido clinico (mira la descripcion de cada campo), no busques que diga literalmente el nombre del campo. Si hay una sola nota larga sin secciones claras, usa tu criterio veterinario para separarla: lo que el dueno cuenta y lo que se observa va en anamnesis, lo que se hizo/indico va en tratamiento, la sospecha diagnostica va en diagnosticoPresuntivo.
+- Las fichas de papel son notas escritas corridas, con abreviaturas, en cualquier orden y sin encabezados. Todo el contenido clinico (lo que cuenta el dueno, lo observado, el diagnostico o sospecha, el tratamiento y las indicaciones) va junto en el campo "historiaClinica", como un unico texto. Solo si la ficha describe una cirugia o procedimiento quirurgico realizado, esa parte va en "cirugia" en vez de en "historiaClinica"; si no hay ninguna cirugia, "cirugia" va en null.
 - Transcribi de la forma mas completa posible todo lo que puedas leer, aunque la letra sea dificil; solo dejá un campo en null si esa informacion realmente no esta en la ficha (no por estar escrita en letra cursiva o abreviada). No inventes datos que no esten, pero tampoco seas excesivamente conservador: si podes leer parte del texto, transcribilo.
 - "fecha" debe tener formato YYYY-MM-DD. Si el año no esta escrito, inferilo usando como referencia la fecha actual del sistema (${hoy}); si no hay ninguna pista, dejalo null.
 - "pesoRegistrado" es un numero en kilogramos, sin unidades ni texto, o null si no aparece.
-- Si la ficha menciona que se le aplico una vacuna o un medicamento al paciente, agregá una entrada en "itemsDetectados" por cada uno, con "textoOriginal" siendo el texto tal cual esta escrito (por ejemplo "sextuple" o "antiparasitario").
+- Si la ficha menciona que se le aplico una vacuna al paciente, agregá una entrada en "itemsDetectados" por cada una, con "textoOriginal" siendo el texto tal cual esta escrito (por ejemplo "sextuple" o "antirrabica"). Los medicamentos NO se detectan como items: si la ficha los menciona, quedan escritos dentro de "historiaClinica".
 - Para cada item detectado, comparalo contra este catalogo de la veterinaria (formato JSON, cada uno con id/tipo/nombre) y poné en "candidatos" los que podrían coincidir por nombre. Si hay mas de un item parecido (por ejemplo variantes como "Sextuple" y "Sextuple para cachorros"), incluí todos los que sean razonablemente posibles, no elijas uno solo. Si ninguno se parece, dejá "candidatos" como array vacio.
 
 Catalogo de la veterinaria:

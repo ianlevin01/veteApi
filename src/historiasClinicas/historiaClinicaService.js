@@ -4,6 +4,21 @@ import * as pacienteRepository from "../pacientes/pacienteRepository.js";
 import * as recordatorioItemRepository from "../recordatorioItems/recordatorioItemRepository.js";
 import { calcularFechaVencimiento } from "../utils/plazo.js";
 
+export const REALIZADA_POR_VALIDOS = ["Marcela", "Mariana"];
+
+function validarCamposConsulta({ motivoConsulta, historiaClinica, realizadaPor }) {
+  if (!motivoConsulta) {
+    throw new ApiError(400, "El motivo de consulta es requerido");
+  }
+  if (!historiaClinica || !historiaClinica.trim()) {
+    throw new ApiError(400, "La historia clinica es requerida");
+  }
+  // Es opcional: si no se indica nadie queda sin registrar, pero si se indica tiene que ser una de las dos.
+  if (realizadaPor && !REALIZADA_POR_VALIDOS.includes(realizadaPor)) {
+    throw new ApiError(400, `Quien hizo la consulta debe ser: ${REALIZADA_POR_VALIDOS.join(" o ")}`);
+  }
+}
+
 async function assertPacienteExiste({ pacienteId, veterinariaId }) {
   const existe = await pacienteRepository.belongsToVeterinaria({ id: pacienteId, veterinariaId });
   if (!existe) {
@@ -18,11 +33,14 @@ async function resolverItems({ veterinariaId, items }) {
   const resueltos = [];
   for (const entrada of items) {
     if (!entrada.itemId || !entrada.fechaAplicacion) {
-      throw new ApiError(400, "Cada vacuna/medicamento aplicado necesita item y fecha de aplicacion");
+      throw new ApiError(400, "Cada vacuna aplicada necesita item y fecha de aplicacion");
     }
     const catalogoItem = await recordatorioItemRepository.findById({ id: entrada.itemId, veterinariaId });
     if (!catalogoItem || !catalogoItem.activo) {
       throw new ApiError(400, "El item de recordatorio elegido no existe o esta inactivo");
+    }
+    if (catalogoItem.tipo !== "vacuna") {
+      throw new ApiError(400, "Solo se pueden registrar vacunas");
     }
     const plazoCantidad = entrada.plazoCantidad ?? catalogoItem.plazo_cantidad;
     const plazoUnidad = entrada.plazoUnidad ?? catalogoItem.plazo_unidad;
@@ -39,21 +57,28 @@ async function resolverItems({ veterinariaId, items }) {
   return resueltos;
 }
 
-export async function create({ veterinariaId, pacienteId, usuarioId, motivoConsulta, anamnesis, items, ...resto }) {
+export async function create({
+  veterinariaId,
+  pacienteId,
+  usuarioId,
+  motivoConsulta,
+  historiaClinica,
+  cirugia,
+  realizadaPor,
+  items,
+  ...resto
+}) {
   await assertPacienteExiste({ pacienteId, veterinariaId });
-  if (!motivoConsulta) {
-    throw new ApiError(400, "El motivo de consulta es requerido");
-  }
-  if (!anamnesis) {
-    throw new ApiError(400, "La anamnesis es requerida");
-  }
+  validarCamposConsulta({ motivoConsulta, historiaClinica, realizadaPor });
   const itemsResueltos = await resolverItems({ veterinariaId, items });
   return historiaClinicaRepository.crearConItems({
     veterinariaId,
     pacienteId,
     usuarioId,
     motivoConsulta,
-    anamnesis,
+    historiaClinica,
+    cirugia: cirugia?.trim() || null,
+    realizadaPor: realizadaPor || null,
     ...resto,
     items: itemsResueltos,
   });
@@ -73,21 +98,28 @@ export async function getById({ id, veterinariaId, pacienteId }) {
   return historia;
 }
 
-export async function update({ id, veterinariaId, pacienteId, motivoConsulta, anamnesis, items, ...resto }) {
+export async function update({
+  id,
+  veterinariaId,
+  pacienteId,
+  motivoConsulta,
+  historiaClinica,
+  cirugia,
+  realizadaPor,
+  items,
+  ...resto
+}) {
   await assertPacienteExiste({ pacienteId, veterinariaId });
-  if (!motivoConsulta) {
-    throw new ApiError(400, "El motivo de consulta es requerido");
-  }
-  if (!anamnesis) {
-    throw new ApiError(400, "La anamnesis es requerida");
-  }
+  validarCamposConsulta({ motivoConsulta, historiaClinica, realizadaPor });
   const itemsResueltos = await resolverItems({ veterinariaId, items });
   const historia = await historiaClinicaRepository.actualizarConItems({
     id,
     veterinariaId,
     pacienteId,
     motivoConsulta,
-    anamnesis,
+    historiaClinica,
+    cirugia: cirugia?.trim() || null,
+    realizadaPor: realizadaPor || null,
     ...resto,
     items: itemsResueltos,
   });

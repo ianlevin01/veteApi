@@ -51,12 +51,14 @@ export async function findById({ id, veterinariaId }) {
   return sanitize(item);
 }
 
+// Los medicamentos ya no se usan: los items que quedaron en la base no se listan nunca,
+// por eso sin tipo explicito se busca solo entre las vacunas.
 export async function search({ veterinariaId, tipo, query, soloActivos }) {
   const result = await dynamo.send(
     new QueryCommand({
       TableName: TABLE,
       KeyConditionExpression: "PK = :pk AND begins_with(SK, :prefix)",
-      ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": catalogoSkPrefix(tipo) },
+      ExpressionAttributeValues: { ":pk": vetPk(veterinariaId), ":prefix": catalogoSkPrefix(tipo || "vacuna") },
     })
   );
   let items = result.Items ?? [];
